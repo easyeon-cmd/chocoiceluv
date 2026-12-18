@@ -1,0 +1,1595 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>초코 아이스크림 케이크 만들기 (2D)</title>
+  <style>
+    /* 전체 화면 레이아웃 */
+    body {
+      margin: 0;
+      padding: 16px;
+      background-color: #1f1a18;
+      color: #fdf5ee;
+      font-family: 'Malgun Gothic', sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      box-sizing: border-box;
+      user-select: none;
+    }
+
+    h1 {
+      margin: 0 0 8px 0;
+      font-size: 22px;
+      color: #f6d3b5;
+      text-align: center;
+    }
+
+    /* 상단 상태 안내 바 */
+    .info-bar {
+      width: min(100%, 450px);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px 10px;
+      margin-bottom: 10px;
+      font-size: 13px;
+      background: #3d2822;
+      padding: 8px 12px;
+      border-radius: 8px;
+      box-sizing: border-box;
+    }
+
+    .mute-btn {
+      background-color: #54372d;
+      border: 1px solid #7d5446;
+      padding: 3px 8px;
+      font-size: 12px;
+    }
+
+    /* 게임 캔버스 (가로 450px, 세로 600px 비율 유지) */
+    canvas {
+      width: min(100%, calc(66dvh * 450 / 600), 450px);
+      aspect-ratio: 450 / 600;
+      height: auto;
+      background-color: #ffffff;
+      border: 4px solid #6b4435;
+      border-radius: 10px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.55);
+      display: block;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    canvas:active {
+      cursor: grabbing;
+    }
+
+    /* 하단 조작 설명 및 버튼 */
+    .controls {
+      width: min(100%, 450px);
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: #e6cbb3;
+    }
+
+    button {
+      background-color: #d97a4a;
+      color: #fff;
+      border: none;
+      padding: 6px 14px;
+      border-radius: 6px;
+      font-size: 13px;
+      cursor: pointer;
+      font-weight: bold;
+    }
+
+    button:hover {
+      background-color: #e88e5e;
+    }
+  </style>
+</head>
+<body>
+  <h1>🍫 맛있는 초코 아이스크림 케이크<!DOCTYPE html>
+  <html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+  </head>
+  <body>
+    
+  </body>
+  </html><!DOCTYPE html>
+  <html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+  </head>
+  <body>
+    
+  </body>
+  </html></h1>
+
+  <div class="info-bar">
+    <span id="stepText">단계: 0 / 7</span>
+    <span id="toolText">현재 도구: 거품기</span>
+    <button id="muteBtn" class="mute-btn" type="button">🔊 소리</button>
+  </div>
+
+  <!-- 가로 9칸(450px) x 세로 12칸(600px) -->
+  <canvas id="gameCanvas" width="450" height="600"></canvas>
+
+  <div class="controls">
+    <span>드래그 앤 드롭 또는 방향키/WASD · 스페이스바 재시작</span>
+    <div style="display:flex; gap:6px;">
+      <button id="completeBtn" type="button">완료</button>
+      <button id="resetBtn" type="button">다시 만들기</button>
+    </div>
+  </div>
+
+  <script>
+    // 1. 기본 설정 (가로 9칸, 세로 12칸, 한 칸 50px)
+    const COLS = 9;
+    const ROWS = 12;
+    const TILE_SIZE = 50;
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const stepText = document.getElementById('stepText');
+    const toolText = document.getElementById('toolText');
+    const muteBtn = document.getElementById('muteBtn');
+    const completeBtn = document.getElementById('completeBtn');
+    const resetBtn = document.getElementById('resetBtn');
+
+    // 2. 공간 구분 (행 기준: 조리대 높이를 절반 수준인 4행으로 축소)
+    const WALL_END_ROW = 4;    // 0~3행: 주방 벽지
+    const COUNTER_END_ROW = 8; // 4~7행: 갈색 조리대, 8~11행: 검정색 바닥
+
+    // 3. 화면 가운데 조리대 위 요리 과정(회색 보울 / 흰 접시) 좌표
+    const COOKING_ZONE = { col: 4, row: 6 };
+    const DROP_CENTER = {
+      x: COOKING_ZONE.col * TILE_SIZE + TILE_SIZE / 2,
+      y: COOKING_ZONE.row * TILE_SIZE + TILE_SIZE / 2
+    };
+    const DROP_RADIUS = 100;
+
+    // 4. 조리대 위 요리 재료들 (중간 사이즈 확대 + 풀네임 표기 + 상향 배치)
+    const INGREDIENTS = [
+      { id: 'cocoa',      name: '초코 가루',         col: 1, row: 4, stepIndex: 1, color: '#5a2d18', label: '초코 가루' },
+      { id: 'milk',       name: '우유',              col: 7, row: 4, stepIndex: 2, color: '#f7f7f7', label: '우유' },
+      { id: 'chocoChip',  name: '초코칩',            col: 1, row: 6, stepIndex: 3, color: '#3b1c0a', label: '초코칩' },
+      { id: 'chocoIce',   name: '초코 아이스크림',   col: 7, row: 6, stepIndex: 4, color: '#7a3e21', label: '초코\n아이스크림' },
+      { id: 'vanillaIce', name: '바닐라 아이스크림', col: 2, row: 5, stepIndex: 5, color: '#fff1c1', label: '바닐라\n아이스크림' },
+      { id: 'syrup',      name: '초코 시럽',         col: 6, row: 5, stepIndex: 6, color: '#2b1206', label: '초코 시럽' },
+      { id: 'strawberry', name: '딸기 조각',         col: 0, row: 5, stepIndex: 7, color: '#e63946', label: '딸기 조각' }
+    ];
+
+    // 5. 단계별 요리 방법 안내
+    const STEPS = [
+      { name: '빈 회색 보울',       tool: '거품기',          guide: '[초코 가루]를 보울로 드래그하세요!' },
+      { name: '초코 가루 추가',     tool: '거품기',          guide: '[우유]를 보울로 드래그해 반죽하세요!' },
+      { name: '반죽 완료',          tool: '계량 스푼',       guide: '[초코칩]을 보울에 넣어주세요!' },
+      { name: '초코칩 반죽 완성',   tool: '아이스크림 스쿱', guide: '흰 접시에 [초코 아이스크림]을 올리세요!' },
+      { name: '초코 아이스크림 1단', tool: '바닐라 스쿱',     guide: '녹기 전에 [바닐라 아이스크림]을 올리세요!' },
+      { name: '아이스크림 2단',     tool: '시럽 보틀',       guide: '빨리 [초코 시럽]을 뿌리세요!' },
+      { name: '초코 시럽 케이크',   tool: '데코 집게',       guide: '마지막! [딸기 조각]을 올리세요!' },
+      { name: '완성!',              tool: '완성',            guide: '🎉 완벽해요! 스페이스바로 다시 만들기' }
+    ];
+
+    // 6. 게임 상태 변수
+    let toolPos = { col: 4, row: 4 };
+    let currentStep = 0;
+    let isGameOver = false;
+    let gameOverReason = '';
+    let isComplete = false;
+    let statusMessage = STEPS[0].guide;
+    let dialogueMessage = '안녕! 오늘도 맛있는 초코 케이크를 만들어 보자!';
+    let usedIngredients = new Set();
+
+    const CHEER_MESSAGES = [
+      '안녕! 오늘도 맛있는 초코 케이크를 만들어 보자!',
+      '좋아! 초코 가루가 부드럽게 들어갔어!',
+      '잘하고 있어! 이제 초코칩으로 식감을 더해볼까?',
+      '완벽한 반죽이야! 이제 아이스크림을 올려줘!',
+      '녹기 전에 서둘러 봐! 바닐라 스쿱도 기대돼!',
+      '우와, 맛있겠다! 조금만 더 힘내!',
+      '거의 다 왔어! 마지막 딸기 조각으로 화룡점정!',
+      '해냈구나! 정말 완벽한 초코 아이스크림 케이크야!'
+    ];
+    let girlMood = 'normal'; // 'normal' | 'sparkle' | 'happy' | 'disgusted'
+    let sparkleTimer = null;
+
+    const MAX_MELT_TIME = 20;
+    let meltTimer = MAX_MELT_TIME;
+    let meltInterval = null;
+
+    let draggingIngredient = null;
+    let dragPos = { x: 0, y: 0 };
+    let isMuted = false;
+
+    // 7. Web Audio API 효과음 및 업비트 BGM
+    let audioCtx = null;
+    let bgmTimer = null;
+    let bgmStep = 0;
+
+    // 밝고 경쾌한 16스텝 멜로디 + 베이스 (C장조 업비트)
+    const BGM_MELODY = [523.25, 659.25, 783.99, 659.25, 880.0, 783.99, 659.25, 783.99, 587.33, 698.46, 880.0, 698.46, 783.99, 659.25, 587.33, 523.25];
+    const BGM_BASS   = [261.63, 0,      392.0,  0,      220.0, 0,      329.63, 0,      174.61, 0,      261.63, 0,     196.0,  0,      293.66, 0];
+
+    function startBGM() {
+      if (isMuted || bgmTimer) return;
+      const ctxAudio = getAudioCtx();
+      if (!ctxAudio) return;
+
+      bgmTimer = setInterval(() => {
+        if (isMuted) return;
+        const c = getAudioCtx();
+        if (!c || c.state !== 'running') return;
+
+        const now = c.currentTime;
+        const melFreq = BGM_MELODY[bgmStep % BGM_MELODY.length];
+        const bassFreq = BGM_BASS[bgmStep % BGM_BASS.length];
+
+        if (melFreq > 0) {
+          const osc = c.createOscillator();
+          const gain = c.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(melFreq, now);
+          gain.gain.setValueAtTime(0.032, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+          osc.connect(gain);
+          gain.connect(c.destination);
+          osc.start(now);
+          osc.stop(now + 0.17);
+        }
+
+        if (bassFreq > 0) {
+          const bOsc = c.createOscillator();
+          const bGain = c.createGain();
+          bOsc.type = 'sine';
+          bOsc.frequency.setValueAtTime(bassFreq, now);
+          bGain.gain.setValueAtTime(0.04, now);
+          bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+          bOsc.connect(bGain);
+          bGain.connect(c.destination);
+          bOsc.start(now);
+          bOsc.stop(now + 0.19);
+        }
+
+        bgmStep += 1;
+      }, 210);
+    }
+
+    function stopBGM() {
+      if (bgmTimer) {
+        clearInterval(bgmTimer);
+        bgmTimer = null;
+      }
+    }
+
+    function getAudioCtx() {
+      if (isMuted) return null;
+      try {
+        if (!audioCtx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return null;
+          audioCtx = new AudioCtx();
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        return audioCtx;
+      } catch (err) {
+        return null;
+      }
+    }
+
+    function playChocoChipSound() {
+      const ctxAudio = getAudioCtx();
+      if (!ctxAudio) return;
+
+      const now = ctxAudio.currentTime;
+      const delays = [0, 0.06, 0.13, 0.19, 0.27];
+      delays.forEach((delay, idx) => {
+        const osc = ctxAudio.createOscillator();
+        const gain = ctxAudio.createGain();
+        osc.type = 'triangle';
+        const baseFreq = 680 + (idx % 3) * 140 + Math.random() * 60;
+        osc.frequency.setValueAtTime(baseFreq, now + delay);
+        osc.frequency.exponentialRampToValueAtTime(220, now + delay + 0.055);
+        gain.gain.setValueAtTime(0.001, now + delay);
+        gain.gain.linearRampToValueAtTime(0.2, now + delay + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.065);
+        osc.connect(gain);
+        gain.connect(ctxAudio.destination);
+        osc.start(now + delay);
+        osc.stop(now + delay + 0.07);
+      });
+    }
+
+    function playIngredientSound(id) {
+      if (id === 'chocoChip') {
+        playChocoChipSound();
+        return;
+      }
+      const ctxAudio = getAudioCtx();
+      if (!ctxAudio) return;
+      const now = ctxAudio.currentTime;
+      const osc = ctxAudio.createOscillator();
+      const gain = ctxAudio.createGain();
+
+      if (id === 'cocoa') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(320, now);
+        osc.frequency.exponentialRampToValueAtTime(170, now + 0.09);
+        gain.gain.setValueAtTime(0.11, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      } else if (id === 'milk') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(280, now);
+        osc.frequency.exponentialRampToValueAtTime(540, now + 0.1);
+        gain.gain.setValueAtTime(0.1, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      } else if (id === 'chocoIce') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(390, now);
+        osc.frequency.exponentialRampToValueAtTime(250, now + 0.08);
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      } else if (id === 'vanillaIce') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(500, now);
+        osc.frequency.exponentialRampToValueAtTime(340, now + 0.08);
+        gain.gain.setValueAtTime(0.11, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      } else if (id === 'syrup') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(620, now);
+        osc.frequency.exponentialRampToValueAtTime(420, now + 0.11);
+        gain.gain.setValueAtTime(0.1, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      } else if (id === 'strawberry') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(760, now);
+        osc.frequency.exponentialRampToValueAtTime(980, now + 0.09);
+        gain.gain.setValueAtTime(0.1, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      } else {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(480, now);
+        osc.frequency.exponentialRampToValueAtTime(660, now + 0.05);
+        gain.gain.setValueAtTime(0.09, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      }
+
+      osc.connect(gain);
+      gain.connect(ctxAudio.destination);
+      osc.start(now);
+      osc.stop(now + 0.13);
+    }
+
+    function playCompleteSound() {
+      const ctxAudio = getAudioCtx();
+      if (!ctxAudio) return;
+      [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+        const osc = ctxAudio.createOscillator();
+        const gain = ctxAudio.createGain();
+        const start = ctxAudio.currentTime + i * 0.07;
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.11, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.16);
+        osc.connect(gain);
+        gain.connect(ctxAudio.destination);
+        osc.start(start);
+        osc.stop(start + 0.17);
+      });
+    }
+
+    function playFailSound() {
+      const ctxAudio = getAudioCtx();
+      if (!ctxAudio) return;
+      const now = ctxAudio.currentTime;
+      const osc = ctxAudio.createOscillator();
+      const gain = ctxAudio.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(220, now);
+      osc.frequency.exponentialRampToValueAtTime(110, now + 0.22);
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.connect(gain);
+      gain.connect(ctxAudio.destination);
+      osc.start(now);
+      osc.stop(now + 0.25);
+    }
+
+    function speakText(text) {
+      if (isMuted || !('speechSynthesis' in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const clean = text.replace(/[\u{1F300}-\u{1FAFF}🎉👧]/gu, '').trim();
+        if (!clean) return;
+        const utter = new SpeechSynthesisUtterance(clean);
+        utter.lang = 'ko-KR';
+        utter.rate = 1.08;
+        utter.pitch = 1.25;
+        utter.volume = 0.85;
+        window.speechSynthesis.speak(utter);
+      } catch (err) {}
+    }
+
+    // 8. 타이머 제어 (아이스크림 녹음 판정)
+    function stopMeltTimer() {
+      if (meltInterval) {
+        clearInterval(meltInterval);
+        meltInterval = null;
+      }
+    }
+
+    function startMeltTimer() {
+      stopMeltTimer();
+      meltTimer = MAX_MELT_TIME;
+      meltInterval = setInterval(() => {
+        if (isGameOver || isComplete) {
+          stopMeltTimer();
+          return;
+        }
+        meltTimer -= 0.1;
+        if (meltTimer <= 0) {
+          meltTimer = 0;
+          triggerGameOver('아이스크림이 녹아버렸어요! 🫠', 'disgusted');
+        }
+        draw();
+      }, 100);
+    }
+
+    // 9. 게임 오버 처리 함수
+    function triggerGameOver(reason, mood) {
+      isGameOver = true;
+      gameOverReason = reason;
+      girlMood = mood || 'disgusted';
+      dialogueMessage = reason.includes('녹아')
+        ? '아쉽다! 아이스크림이 녹기 전에 조금만 더 빠르게!'
+        : '으엑! 순서가 틀렸어... 다시 도전해 보자!';
+      stopMeltTimer();
+      playFailSound();
+      speakText(dialogueMessage);
+      draw();
+    }
+
+    // 10. 요리 재료 적용 공통 함수 (드래그 & 키보드 모두 사용)
+    function applyIngredient(ing) {
+      if (isGameOver || isComplete) return;
+      if (usedIngredients.has(ing.id)) return;
+
+      const requiredStep = currentStep + 1;
+
+      if (ing.stepIndex === requiredStep) {
+        currentStep += 1;
+        usedIngredients.add(ing.id);
+        statusMessage = STEPS[currentStep].guide;
+        dialogueMessage = CHEER_MESSAGES[currentStep] || '잘하고 있어! 조금만 더!';
+
+        playIngredientSound(ing.id);
+
+        if (currentStep === 4) {
+          startMeltTimer();
+        }
+
+        if (currentStep === STEPS.length - 1) {
+          isComplete = true;
+          girlMood = 'happy';
+          stopMeltTimer();
+          playCompleteSound();
+        } else {
+          girlMood = 'sparkle';
+          clearTimeout(sparkleTimer);
+          sparkleTimer = setTimeout(() => {
+            if (!isGameOver && !isComplete) {
+              girlMood = 'normal';
+              draw();
+            }
+          }, 1100);
+        }
+        speakText(dialogueMessage);
+      } else {
+        triggerGameOver(`으엑! ${ing.name} 먼저 넣다니 너무 맛없어!`, 'disgusted');
+      }
+
+      updateUI();
+      draw();
+    }
+
+    // 11. 게임 초기화 함수
+    function resetGame() {
+      stopMeltTimer();
+      toolPos = { col: 4, row: 4 };
+      currentStep = 0;
+      isGameOver = false;
+      gameOverReason = '';
+      isComplete = false;
+      girlMood = 'normal';
+      meltTimer = MAX_MELT_TIME;
+      usedIngredients.clear();
+      draggingIngredient = null;
+      statusMessage = STEPS[0].guide;
+      dialogueMessage = CHEER_MESSAGES[0];
+      updateUI();
+      draw();
+    }
+
+    // 12. 상단 UI 텍스트 갱신
+    function updateUI() {
+      stepText.textContent = `단계: ${currentStep} / ${STEPS.length - 1} (${STEPS[currentStep].name})`;
+      toolText.textContent = `현재 도구: ${STEPS[currentStep].tool}`;
+    }
+
+    // 13. 마우스 / 터치 좌표 변환
+    function getPointerPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      const touch = e.touches ? e.touches[0] : (e.changedTouches ? e.changedTouches[0] : null);
+      const clientX = touch ? touch.clientX : e.clientX;
+      const clientY = touch ? touch.clientY : e.clientY;
+      return {
+        x: (clientX - rect.left) * (canvas.width / rect.width),
+        y: (clientY - rect.top) * (canvas.height / rect.height)
+      };
+    }
+
+    // 14. 드래그 앤 드롭 이벤트 등록
+    function onPointerDown(e) {
+      startBGM();
+      // 모바일에서 GAME OVER 시 캔버스 탭으로 재시작 지원
+      if (isGameOver) {
+        resetGame();
+        return;
+      }
+      if (isComplete) return;
+
+      const pos = getPointerPos(e);
+      const found = INGREDIENTS.find((ing) => {
+        if (usedIngredients.has(ing.id)) return false;
+        const ix = ing.col * TILE_SIZE + TILE_SIZE / 2;
+        const iy = ing.row * TILE_SIZE + TILE_SIZE / 2;
+        return Math.hypot(pos.x - ix, pos.y - iy) <= 32;
+      });
+
+      if (found) {
+        draggingIngredient = found;
+        dragPos = pos;
+        draw();
+      }
+    }
+
+    function onPointerMove(e) {
+      if (!draggingIngredient) return;
+      e.preventDefault();
+      dragPos = getPointerPos(e);
+      draw();
+    }
+
+    function onPointerUp() {
+      if (!draggingIngredient) return;
+      const distToBowl = Math.hypot(dragPos.x - DROP_CENTER.x, dragPos.y - DROP_CENTER.y);
+      const target = draggingIngredient;
+      draggingIngredient = null;
+
+      if (distToBowl <= DROP_RADIUS) {
+        applyIngredient(target);
+      } else {
+        draw();
+      }
+    }
+
+    function onPointerCancel() {
+      if (!draggingIngredient) return;
+      draggingIngredient = null;
+      draw();
+    }
+
+    canvas.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('mousemove', onPointerMove);
+    window.addEventListener('mouseup', onPointerUp);
+
+    canvas.addEventListener('touchstart', onPointerDown, { passive: false });
+    window.addEventListener('touchmove', onPointerMove, { passive: false });
+    window.addEventListener('touchend', onPointerUp);
+    window.addEventListener('touchcancel', onPointerCancel);
+
+    // 15. 키보드 입력 처리 (방향키, WASD, 스페이스바)
+    document.addEventListener('keydown', (e) => {
+      startBGM();
+      const key = e.key.toLowerCase();
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        resetGame();
+        return;
+      }
+
+      if (isGameOver) return;
+
+      let dx = 0;
+      let dy = 0;
+
+      if (key === 'arrowleft' || key === 'a') dx = -1;
+      else if (key === 'arrowright' || key === 'd') dx = 1;
+      else if (key === 'arrowup' || key === 'w') dy = -1;
+      else if (key === 'arrowdown' || key === 's') dy = 1;
+      else return;
+
+      e.preventDefault();
+
+      const nextCol = toolPos.col + dx;
+      const nextRow = toolPos.row + dy;
+
+      if (nextCol < 0 || nextCol >= COLS || nextRow < 0 || nextRow >= ROWS) {
+        statusMessage = '벽에 막혀 화면 밖으로 나갈 수 없습니다!';
+        draw();
+        return;
+      }
+
+      toolPos.col = nextCol;
+      toolPos.row = nextRow;
+
+      const stepped = INGREDIENTS.find(
+        (ing) => ing.col === toolPos.col && ing.row === toolPos.row && !usedIngredients.has(ing.id)
+      );
+      if (stepped) {
+        applyIngredient(stepped);
+      } else {
+        draw();
+      }
+    });
+
+    // 16. 배경 그리기 (집 주방 벽지, 갈색 조리대, 검정색 바닥)
+    function drawBackground() {
+      const wallH = WALL_END_ROW * TILE_SIZE;
+      const counterY = WALL_END_ROW * TILE_SIZE;
+      const counterH = (COUNTER_END_ROW - WALL_END_ROW) * TILE_SIZE;
+
+      // 주방 벽지 기본색 (깔끔한 단색)
+      ctx.fillStyle = '#fcf7f2';
+      ctx.fillRect(0, 0, canvas.width, wallH);
+
+      // 왼쪽 작은 창문
+      ctx.fillStyle = '#e7f4fb';
+      ctx.strokeStyle = '#d4beab';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(18, 86, 92, 74, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(64, 86);
+      ctx.lineTo(64, 160);
+      ctx.moveTo(18, 123);
+      ctx.lineTo(110, 123);
+      ctx.stroke();
+
+      // 오른쪽 상부 선반 + 머그/병 실루엣 (말풍선과 겹치지 않게 우측 배치)
+      ctx.fillStyle = '#dcc5b2';
+      ctx.fillRect(354, 148, 82, 7);
+      // 머그 실루엣
+      ctx.fillStyle = '#f2b5b5';
+      ctx.beginPath();
+      ctx.roundRect(364, 128, 17, 20, 3);
+      ctx.fill();
+      ctx.strokeStyle = '#d89b9b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(383, 138, 4.5, -Math.PI / 2, Math.PI / 2);
+      ctx.stroke();
+      // 유리병 실루엣
+      ctx.fillStyle = '#cde3d8';
+      ctx.beginPath();
+      ctx.roundRect(402, 122, 17, 26, 4);
+      ctx.fill();
+      ctx.fillStyle = '#b59982';
+      ctx.fillRect(405, 118, 11, 4);
+
+      // 갈색 조리대
+      const counterGrad = ctx.createLinearGradient(0, counterY, 0, COUNTER_END_ROW * TILE_SIZE);
+      counterGrad.addColorStop(0, '#966332');
+      counterGrad.addColorStop(1, '#7a4d22');
+      ctx.fillStyle = counterGrad;
+      ctx.fillRect(0, counterY, canvas.width, counterH);
+
+      ctx.fillStyle = '#633c18';
+      ctx.fillRect(0, counterY, canvas.width, 6);
+
+      // 하단 주방 벽지 톤 배경 (아이보리/크림 타일)
+      const floorY = COUNTER_END_ROW * TILE_SIZE;
+      ctx.fillStyle = '#f3ece4';
+      ctx.fillRect(0, floorY, canvas.width, (ROWS - COUNTER_END_ROW) * TILE_SIZE);
+
+      ctx.strokeStyle = 'rgba(205, 185, 168, 0.35)';
+      ctx.lineWidth = 1;
+      for (let x = 0; x <= canvas.width; x += 45) {
+        ctx.beginPath();
+        ctx.moveTo(x, floorY);
+        ctx.lineTo(x, canvas.height);
+        ctx.stroke();
+      }
+      for (let y = floorY + 32; y < canvas.height; y += 32) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y);
+        ctx.stroke();
+      }
+    }
+
+    function drawBackdropCakeIllustration(cx = canvas.width / 2, by = 375, scale = 2.25, alpha = 0.17) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(cx, by);
+      ctx.scale(scale, scale);
+
+      // 접시
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(0, 6, 54, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 초코 시트
+      const sheetGrad = ctx.createLinearGradient(-38, 0, 38, 0);
+      sheetGrad.addColorStop(0, '#3a1b0d');
+      sheetGrad.addColorStop(0.5, '#6b3820');
+      sheetGrad.addColorStop(1, '#34170a');
+      ctx.fillStyle = sheetGrad;
+      ctx.fillRect(-38, -20, 76, 24);
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 38, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(0, -20, 38, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 초코 아이스크림 스쿱
+      ctx.fillStyle = '#7a3e21';
+      ctx.beginPath();
+      ctx.arc(0, -28, 28, Math.PI, 0, false);
+      ctx.lineTo(28, -18);
+      ctx.lineTo(-28, -18);
+      ctx.closePath();
+      ctx.fill();
+
+      // 바닐라 아이스크림 스쿱
+      ctx.fillStyle = '#fff1c1';
+      ctx.beginPath();
+      ctx.arc(0, -54, 21, Math.PI, 0, false);
+      ctx.lineTo(21, -46);
+      ctx.lineTo(-21, -46);
+      ctx.closePath();
+      ctx.fill();
+
+      // 초코 시럽 드리즐
+      ctx.strokeStyle = '#2b1206';
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-19, -56);
+      ctx.quadraticCurveTo(-8, -42, 0, -54);
+      ctx.quadraticCurveTo(9, -40, 19, -54);
+      ctx.stroke();
+
+      // 썬 딸기 조각 & 스프링클
+      drawStrawberrySlice(-6, -73, -0.25, 0.72);
+      drawStrawberrySlice(6, -73, 0.25, 0.72);
+
+      const sprinkles = [[-12, -58, '#ff70a6'], [11, -56, '#70d6ff'], [-5, -48, '#ffd670'], [9, -64, '#a0e8af']];
+      for (const [sx, sy, sc] of sprinkles) {
+        ctx.fillStyle = sc;
+        ctx.fillRect(sx, sy, 6, 2.5);
+      }
+
+      ctx.restore();
+    }
+
+    // 17. 조리대 위에서 바라보는 여자아이 캐릭터 그리기
+    function drawGirlCharacter() {
+      const cx = canvas.width / 2;
+      const cy = 144;
+
+      ctx.fillStyle = '#4a2b18';
+      ctx.beginPath();
+      ctx.arc(cx, cy - 8, 38, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 양갈래 트윈테일 (부드럽게 아래로 내려오는 곡선/방울 형태)
+      ctx.beginPath();
+      ctx.moveTo(cx - 32, cy - 12);
+      ctx.bezierCurveTo(cx - 56, cy - 4, cx - 58, cy + 28, cx - 42, cy + 44);
+      ctx.quadraticCurveTo(cx - 30, cy + 36, cx - 32, cy + 10);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(cx + 32, cy - 12);
+      ctx.bezierCurveTo(cx + 56, cy - 4, cx + 58, cy + 28, cx + 42, cy + 44);
+      ctx.quadraticCurveTo(cx + 30, cy + 36, cx + 32, cy + 10);
+      ctx.closePath();
+      ctx.fill();
+
+      // 네잎 클로버 머리끈 (좌우 대칭)
+      for (const tx of [cx - 34, cx + 34]) {
+        const ty = cy - 8;
+        ctx.fillStyle = '#2d9d54';
+        for (const [ox, oy] of [[-3.2, -3.2], [3.2, -3.2], [-3.2, 3.2], [3.2, 3.2]]) {
+          ctx.beginPath();
+          ctx.arc(tx + ox, ty + oy, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#95e06c';
+        ctx.beginPath();
+        ctx.arc(tx, ty, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 핑크색 상의
+      ctx.fillStyle = '#ff9aa2';
+      ctx.beginPath();
+      ctx.roundRect(cx - 32, cy + 20, 64, 34, 14);
+      ctx.fill();
+
+      // 하늘색 앞치마 본체 및 끈/테두리
+      ctx.fillStyle = '#7cc6fe';
+      ctx.strokeStyle = '#4ca3e0';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(cx - 18, cy + 25, 36, 26, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // 앞치마 어깨 끈
+      ctx.fillRect(cx - 16, cy + 20, 5, 6);
+      ctx.fillRect(cx + 11, cy + 20, 5, 6);
+
+      // 앞치마 작은 주머니 선
+      ctx.beginPath();
+      ctx.roundRect(cx - 9, cy + 34, 18, 10, 3);
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffe0c4';
+      ctx.beginPath();
+      ctx.arc(cx, cy - 4, 28, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#4a2b18';
+      ctx.beginPath();
+      ctx.arc(cx, cy - 12, 28, Math.PI, 0, false);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(255, 120, 140, 0.4)';
+      ctx.beginPath();
+      ctx.ellipse(cx - 15, cy + 3, 5, 3, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + 15, cy + 3, 5, 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#2d1a10';
+      ctx.fillStyle = '#2d1a10';
+      ctx.lineWidth = 2.5;
+
+      const isNervous = currentStep >= 4 && !isComplete && !isGameOver && meltTimer <= 8;
+      const effectiveMood = isGameOver
+        ? 'disgusted'
+        : isComplete
+          ? 'happy'
+          : draggingIngredient
+            ? 'dragging'
+            : isNervous
+              ? 'nervous'
+              : girlMood;
+
+      if (effectiveMood === 'disgusted') {
+        ctx.beginPath();
+        ctx.moveTo(cx - 15, cy - 7);
+        ctx.lineTo(cx - 7, cy - 3);
+        ctx.lineTo(cx - 15, cy + 1);
+        ctx.moveTo(cx + 15, cy - 7);
+        ctx.lineTo(cx + 7, cy - 3);
+        ctx.lineTo(cx + 15, cy + 1);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(cx - 8, cy + 10);
+        ctx.quadraticCurveTo(cx - 4, cy + 5, cx, cy + 10);
+        ctx.quadraticCurveTo(cx + 4, cy + 15, cx + 8, cy + 10);
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#d92638';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(cx + 40, cy - 42, 82, 26, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#d92638';
+        ctx.font = 'bold 11px Malgun Gothic';
+        ctx.textAlign = 'center';
+        ctx.fillText('으엑! 맛없어!', cx + 81, cy - 29);
+      } else if (effectiveMood === 'happy') {
+        // 하트 눈
+        ctx.fillStyle = '#ff4d6d';
+        for (const ex of [cx - 11, cx + 11]) {
+          ctx.beginPath();
+          ctx.arc(ex - 2.5, cy - 4, 2.8, 0, Math.PI * 2);
+          ctx.arc(ex + 2.5, cy - 4, 2.8, 0, Math.PI * 2);
+          ctx.moveTo(ex - 5.2, cy - 3);
+          ctx.lineTo(ex, cy + 3);
+          ctx.lineTo(ex + 5.2, cy - 3);
+          ctx.fill();
+        }
+
+        ctx.fillStyle = '#ff6b81';
+        ctx.beginPath();
+        ctx.arc(cx, cy + 8, 8, 0, Math.PI, false);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#2d6a4f';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(cx + 40, cy - 42, 82, 26, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#2d6a4f';
+        ctx.font = 'bold 11px Malgun Gothic';
+        ctx.textAlign = 'center';
+        ctx.fillText('와! 맛있겠다!', cx + 81, cy - 29);
+      } else if (effectiveMood === 'nervous') {
+        // 초조한 눈 + 땀방울
+        ctx.beginPath();
+        ctx.arc(cx - 11, cy - 4, 3.5, 0, Math.PI * 2);
+        ctx.arc(cx + 11, cy - 4, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(cx - 16, cy - 11);
+        ctx.lineTo(cx - 7, cy - 9);
+        ctx.moveTo(cx + 16, cy - 11);
+        ctx.lineTo(cx + 7, cy - 9);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(cx - 6, cy + 9);
+        ctx.quadraticCurveTo(cx, cy + 5, cx + 6, cy + 9);
+        ctx.stroke();
+
+        ctx.fillStyle = '#70d6ff';
+        ctx.beginPath();
+        ctx.moveTo(cx + 22, cy - 14);
+        ctx.quadraticCurveTo(cx + 26, cy - 6, cx + 22, cy - 4);
+        ctx.quadraticCurveTo(cx + 18, cy - 6, cx + 22, cy - 14);
+        ctx.fill();
+      } else if (effectiveMood === 'dragging') {
+        // 집중/기대하는 반짝 눈 + 동그란 입
+        ctx.beginPath();
+        ctx.arc(cx - 11, cy - 4, 4.2, 0, Math.PI * 2);
+        ctx.arc(cx + 11, cy - 4, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(cx - 12.2, cy - 5.2, 1.4, 0, Math.PI * 2);
+        ctx.arc(cx + 9.8, cy - 5.2, 1.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#2d1a10';
+        ctx.beginPath();
+        ctx.arc(cx, cy + 8, 3.5, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (effectiveMood === 'sparkle') {
+        // 재료 성공 반짝 미소
+        ctx.beginPath();
+        ctx.arc(cx - 11, cy - 2, 5, Math.PI, 0, false);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx + 11, cy - 2, 5, Math.PI, 0, false);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(cx, cy + 6, 7, 0, Math.PI, false);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(cx - 11, cy - 4, 3.5, 0, Math.PI * 2);
+        ctx.arc(cx + 11, cy - 4, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(cx, cy + 6, 6, 0, Math.PI, false);
+        ctx.stroke();
+      }
+    }
+
+    // 18. 9x12 격자 그리기 (상단 벽지 및 하단 대화창 영역 제외)
+    function drawGrid() {
+      const gridTop = WALL_END_ROW * TILE_SIZE;
+      const gridBottom = 10 * TILE_SIZE;
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.1)';
+      ctx.lineWidth = 1;
+      for (let c = 0; c <= COLS; c++) {
+        ctx.beginPath();
+        ctx.moveTo(c * TILE_SIZE, gridTop);
+        ctx.lineTo(c * TILE_SIZE, gridBottom);
+        ctx.stroke();
+      }
+      for (let r = WALL_END_ROW; r <= 10; r++) {
+        ctx.beginPath();
+        ctx.moveTo(0, r * TILE_SIZE);
+        ctx.lineTo(COLS * TILE_SIZE, r * TILE_SIZE);
+        ctx.stroke();
+      }
+    }
+
+    function drawStrawberrySlice(sx, sy, angle = 0, scale = 1, withStroke = false) {
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(angle);
+      ctx.scale(scale, scale);
+
+      // 반달/부채꼴 단면 붉은 과육
+      ctx.fillStyle = '#e63946';
+      ctx.beginPath();
+      ctx.arc(0, 0, 10, Math.PI, 0, false);
+      ctx.closePath();
+      ctx.fill();
+      if (withStroke) {
+        ctx.strokeStyle = '#332219';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+
+      // 연한 속살
+      ctx.fillStyle = '#ffb3ba';
+      ctx.beginPath();
+      ctx.arc(0, -1, 5.5, Math.PI, 0, false);
+      ctx.closePath();
+      ctx.fill();
+
+      // 작은 씨앗 점 3개
+      ctx.fillStyle = '#ffe066';
+      for (const [dx, dy] of [[-5, -2.5], [0, -6], [5, -2.5]]) {
+        ctx.beginPath();
+        ctx.arc(dx, dy, 1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    // 19. 재료 아이콘 그리기 헬퍼 (재료별 고유 2D 도형, 확대 크기)
+    function drawIngredientIcon(ing, x, y, alpha = 1) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+
+      // 바닥 그림자
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+      ctx.beginPath();
+      ctx.ellipse(x, y + 10, 17, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(x, y - 4);
+      ctx.scale(1.42, 1.42);
+      ctx.translate(-x, -(y - 4));
+
+      ctx.strokeStyle = '#332219';
+      ctx.lineWidth = 1.5;
+
+      if (ing.id === 'cocoa') {
+        // 초코 가루 봉지(파우치)
+        ctx.fillStyle = '#6b3820';
+        ctx.beginPath();
+        ctx.roundRect(x - 12, y - 16, 24, 24, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#4a2311';
+        ctx.fillRect(x - 12, y - 16, 24, 5);
+        ctx.fillStyle = '#d9a066';
+        ctx.fillRect(x - 7, y - 6, 14, 7);
+      } else if (ing.id === 'milk') {
+        // 우유 팩
+        ctx.fillStyle = '#f8f9fa';
+        ctx.beginPath();
+        ctx.moveTo(x - 10, y + 8);
+        ctx.lineTo(x - 10, y - 10);
+        ctx.lineTo(x, y - 19);
+        ctx.lineTo(x + 10, y - 10);
+        ctx.lineTo(x + 10, y + 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#5c9ce6';
+        ctx.fillRect(x - 9, y - 5, 18, 7);
+      } else if (ing.id === 'chocoChip') {
+        // 초코칩 접시 + 삼각 초코칩 알갱이들
+        ctx.fillStyle = '#d6ccc2';
+        ctx.beginPath();
+        ctx.moveTo(x - 14, y - 2);
+        ctx.lineTo(x + 14, y - 2);
+        ctx.lineTo(x + 10, y + 7);
+        ctx.lineTo(x - 10, y + 7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        const chips = [[-6, -3], [0, -6], [6, -3], [-3, -8], [4, -8]];
+        ctx.fillStyle = '#3b1c0a';
+        for (const [cx, cy] of chips) {
+          ctx.beginPath();
+          ctx.moveTo(x + cx, y + cy - 5);
+          ctx.lineTo(x + cx + 4, y + cy + 1);
+          ctx.lineTo(x + cx - 4, y + cy + 1);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else if (ing.id === 'chocoIce' || ing.id === 'vanillaIce') {
+        // 아이스크림 콘/컵 형태
+        ctx.fillStyle = '#e0a96d';
+        ctx.beginPath();
+        ctx.moveTo(x - 10, y - 4);
+        ctx.lineTo(x + 10, y - 4);
+        ctx.lineTo(x, y + 9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = ing.color;
+        ctx.beginPath();
+        ctx.arc(x, y - 8, 11, Math.PI, 0, false);
+        ctx.quadraticCurveTo(x + 12, y - 2, x, y - 3);
+        ctx.quadraticCurveTo(x - 12, y - 2, x - 11, y - 8);
+        ctx.fill();
+        ctx.stroke();
+      } else if (ing.id === 'syrup') {
+        // 시럽 스퀴즈 보틀
+        ctx.fillStyle = '#3b1a0a';
+        ctx.beginPath();
+        ctx.roundRect(x - 9, y - 10, 18, 18, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        // 노즐 캡
+        ctx.fillStyle = '#d97a4a';
+        ctx.beginPath();
+        ctx.moveTo(x - 5, y - 10);
+        ctx.lineTo(x - 2, y - 19);
+        ctx.lineTo(x + 2, y - 19);
+        ctx.lineTo(x + 5, y - 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#f6d3b5';
+        ctx.fillRect(x - 6, y - 4, 12, 6);
+      } else if (ing.id === 'strawberry') {
+        // 썬 딸기 조각 2조각
+        drawStrawberrySlice(x - 6, y + 3, -0.3, 0.92, true);
+        drawStrawberrySlice(x + 6, y - 3, 0.25, 0.92, true);
+      }
+
+      ctx.restore();
+
+      const lines = ing.label.split('\n');
+      ctx.fillStyle = '#fff9f0';
+      ctx.strokeStyle = 'rgba(31, 20, 14, 0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.font = lines.length > 1 ? 'bold 10.5px Malgun Gothic' : 'bold 11.5px Malgun Gothic';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      lines.forEach((line, idx) => {
+        const ly = lines.length > 1 ? y + 18 + idx * 12 : y + 21;
+        ctx.strokeText(line, x, ly);
+        ctx.fillText(line, x, ly);
+      });
+      ctx.restore();
+    }
+
+    // 20. 주변 요리 재료들 그리기
+    function drawIngredients() {
+      INGREDIENTS.forEach((ing) => {
+        if (draggingIngredient && draggingIngredient.id === ing.id) return;
+
+        const x = ing.col * TILE_SIZE + TILE_SIZE / 2;
+        const y = ing.row * TILE_SIZE + TILE_SIZE / 2;
+        const isNext = ing.stepIndex === currentStep + 1 && !isComplete && !isGameOver;
+        const isUsed = usedIngredients.has(ing.id);
+
+        if (isNext) {
+          ctx.fillStyle = 'rgba(255, 224, 102, 0.45)';
+          ctx.fillRect(ing.col * TILE_SIZE + 2, ing.row * TILE_SIZE + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+          ctx.strokeStyle = '#ffd43b';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(ing.col * TILE_SIZE + 2, ing.row * TILE_SIZE + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+        }
+
+        drawIngredientIcon(ing, x, y, isUsed ? 0.3 : 1.0);
+      });
+    }
+
+    // 21. 회색 보울 / 흰 접시 + 케이크 과정 그리기
+    function drawCakeProcess() {
+      const centerX = DROP_CENTER.x;
+      const baseY = DROP_CENTER.y + 12;
+
+      if (draggingIngredient) {
+        ctx.strokeStyle = 'rgba(255, 224, 102, 0.9)';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.arc(DROP_CENTER.x, DROP_CENTER.y, DROP_RADIUS - 8, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      ctx.save();
+      ctx.translate(centerX, baseY);
+      ctx.scale(1.6, 1.6);
+      ctx.translate(-centerX, -baseY);
+
+      if (currentStep < 3) {
+        // 보울 그림자
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+        ctx.beginPath();
+        ctx.ellipse(centerX, baseY + 14, 30, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 0~2단계: 회색 보울
+        ctx.fillStyle = '#8c8c8c';
+        ctx.strokeStyle = '#555555';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(centerX, baseY - 12, 34, 0, Math.PI, false);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#a8a8a8';
+        ctx.beginPath();
+        ctx.ellipse(centerX, baseY - 12, 34, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        if (currentStep >= 1) {
+          ctx.fillStyle = '#4a2511';
+          ctx.beginPath();
+          ctx.ellipse(centerX, baseY - 12, 26, 7, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (currentStep >= 2) {
+          ctx.fillStyle = '#7c4c32';
+          ctx.beginPath();
+          ctx.ellipse(centerX, baseY - 12, 26, 7, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        // 접시 그림자
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+        ctx.beginPath();
+        ctx.ellipse(centerX, baseY + 8, 50, 14, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 3단계 이상: 흰 접시
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#cfcfcf';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(centerX, baseY + 4, 48, 14, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // 초코 케이크 시트
+        const sheetGrad = ctx.createLinearGradient(centerX - 34, baseY, centerX + 34, baseY);
+        sheetGrad.addColorStop(0, '#3a1b0d');
+        sheetGrad.addColorStop(0.5, '#66341a');
+        sheetGrad.addColorStop(1, '#34170a');
+        ctx.fillStyle = sheetGrad;
+        ctx.fillRect(centerX - 34, baseY - 18, 68, 20);
+        ctx.beginPath();
+        ctx.ellipse(centerX, baseY + 2, 34, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#733b1f';
+        ctx.beginPath();
+        ctx.ellipse(centerX, baseY - 18, 34, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 초코칩 콕콕
+        ctx.fillStyle = '#240f04';
+        ctx.beginPath();
+        ctx.arc(centerX - 14, baseY - 18, 3, 0, Math.PI * 2);
+        ctx.arc(centerX + 8, baseY - 16, 3, 0, Math.PI * 2);
+        ctx.arc(centerX + 20, baseY - 19, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 4단계 이상: 초코 아이스크림 1단
+      if (currentStep >= 4) {
+        const meltRatio = 1 - meltTimer / MAX_MELT_TIME;
+        const scoopScaleY = isComplete ? 1 : Math.max(0.6, 1 - meltRatio * 0.35);
+
+        ctx.save();
+        ctx.translate(centerX, baseY - 18);
+        ctx.scale(1 + meltRatio * 0.2, scoopScaleY);
+        const chocoGrad = ctx.createRadialGradient(-8, -16, 3, 0, -8, 26);
+        chocoGrad.addColorStop(0, '#965736');
+        chocoGrad.addColorStop(0.65, '#7a3e21');
+        chocoGrad.addColorStop(1, '#4a2310');
+        ctx.fillStyle = chocoGrad;
+        ctx.beginPath();
+        ctx.arc(0, -8, 26, Math.PI, 0, false);
+        ctx.lineTo(26, 2);
+        ctx.lineTo(-26, 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 5단계 이상: 바닐라 아이스크림 2단
+      if (currentStep >= 5) {
+        const vanillaGrad = ctx.createRadialGradient(centerX - 6, baseY - 52, 3, centerX, baseY - 46, 20);
+        vanillaGrad.addColorStop(0, '#fffef5');
+        vanillaGrad.addColorStop(0.7, '#fff1c1');
+        vanillaGrad.addColorStop(1, '#dfc587');
+        ctx.fillStyle = vanillaGrad;
+        ctx.beginPath();
+        ctx.arc(centerX, baseY - 46, 20, Math.PI, 0, false);
+        ctx.lineTo(centerX + 20, baseY - 38);
+        ctx.lineTo(centerX - 20, baseY - 38);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 6단계 이상: 초코 시럽 드리즐
+      if (currentStep >= 6) {
+        ctx.strokeStyle = '#2b1206';
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(centerX - 18, baseY - 48);
+        ctx.quadraticCurveTo(centerX - 8, baseY - 34, centerX, baseY - 46);
+        ctx.quadraticCurveTo(centerX + 8, baseY - 32, centerX + 18, baseY - 46);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+      }
+
+      // 7단계(완성): 썬 딸기 조각 토핑 (3조각)
+      if (currentStep >= 7) {
+        drawStrawberrySlice(centerX - 10, baseY - 62, -0.35, 0.72);
+        drawStrawberrySlice(centerX + 10, baseY - 62, 0.35, 0.72);
+        drawStrawberrySlice(centerX, baseY - 68, 0, 0.8);
+      }
+
+      ctx.restore();
+    }
+
+    // 22. 조리도구(플레이어) 그리기
+    function drawTool() {
+      const x = toolPos.col * TILE_SIZE + TILE_SIZE / 2;
+      const y = toolPos.row * TILE_SIZE + TILE_SIZE / 2;
+
+      ctx.fillStyle = 'rgba(217, 122, 74, 0.35)';
+      ctx.fillRect(toolPos.col * TILE_SIZE + 2, toolPos.row * TILE_SIZE + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.strokeStyle = '#3d2216';
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 14);
+      ctx.lineTo(0, -2);
+      ctx.stroke();
+
+      ctx.fillStyle = '#d97a4a';
+      ctx.beginPath();
+      ctx.arc(0, -8, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 23. 상단 요리 방법 알림창 & 녹기 게이지 그리기
+    function drawNotificationBox() {
+      ctx.fillStyle = 'rgba(40, 26, 20, 0.92)';
+      ctx.fillRect(14, 12, canvas.width - 28, 42);
+      ctx.strokeStyle = '#f6d3b5';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(14, 12, canvas.width - 28, 42);
+
+      ctx.fillStyle = '#fff3e6';
+      ctx.font = 'bold 12px Malgun Gothic';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(statusMessage, canvas.width / 2, 33);
+
+      if (currentStep >= 4 && !isComplete && !isGameOver) {
+        const barX = 14;
+        const barY = 60;
+        const barW = canvas.width - 28;
+        const barH = 14;
+        const ratio = Math.max(0, meltTimer / MAX_MELT_TIME);
+
+        ctx.fillStyle = '#333333';
+        ctx.fillRect(barX, barY, barW, barH);
+
+        ctx.fillStyle = ratio > 0.35 ? '#70d6ff' : '#ff4d4d';
+        ctx.fillRect(barX, barY, barW * ratio, barH);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 10px Malgun Gothic';
+        ctx.fillText(`아이스크림 녹기 전: ${meltTimer.toFixed(1)}초`, canvas.width / 2, barY + 7);
+      }
+    }
+
+    // 24-1. 하단 캐릭터 대화창 그리기
+    function drawDialogueBox() {
+      const bx = 18;
+      const by = 502;
+      const bw = canvas.width - 36;
+      const bh = 82;
+      const tailX = canvas.width / 2;
+
+      ctx.save();
+
+      // 말풍선 그림자
+      ctx.fillStyle = 'rgba(90, 56, 30, 0.14)';
+      ctx.beginPath();
+      ctx.roundRect(bx + 2, by + 4, bw, bh, 14);
+      ctx.fill();
+
+      // 말풍선 본체 + 꼬리 (주변 벽지 톤과 구분되도록 테두리 강조)
+      ctx.fillStyle = '#fff9f2';
+      ctx.strokeStyle = '#b07443';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, bh, 14);
+      ctx.fill();
+      ctx.stroke();
+
+      // 말풍선 안쪽 배경에 옅은 완성 케이크 일러스트 배치
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(bx + 2, by + 2, bw - 4, bh - 4, 12);
+      ctx.clip();
+      drawBackdropCakeIllustration(bx + bw - 56, by + bh - 12, 0.72, 0.24);
+      ctx.fillStyle = 'rgba(255, 249, 242, 0.35)';
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.restore();
+
+      // 위쪽 말풍선 꼬리 (여자아이/보울 방향)
+      ctx.fillStyle = '#fff9f2';
+      ctx.strokeStyle = '#b07443';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(tailX - 10, by + 2);
+      ctx.lineTo(tailX, by - 13);
+      ctx.lineTo(tailX + 10, by + 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(tailX - 10, by);
+      ctx.lineTo(tailX, by - 13);
+      ctx.lineTo(tailX + 10, by);
+      ctx.stroke();
+
+      // 화자 이름
+      ctx.fillStyle = '#d97a4a';
+      ctx.font = 'bold 12px Malgun Gothic';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('👧 파티시에 소녀', bx + 16, by + 22);
+
+      // 응원/반응 대사
+      ctx.fillStyle = '#3d2216';
+      ctx.font = 'bold 13.5px Malgun Gothic';
+      ctx.fillText(dialogueMessage, bx + 16, by + 52);
+
+      ctx.restore();
+    }
+
+    // 24. GAME OVER 오버레이 그리기
+    function drawGameOverOverlay() {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = '#ff4d4d';
+      ctx.font = 'bold 46px Malgun Gothic';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('GAME OVER', canvas.width / 2, canvas.height / 2 - 30);
+
+      ctx.fillStyle = '#ffe066';
+      ctx.font = 'bold 15px Malgun Gothic';
+      ctx.fillText(gameOverReason, canvas.width / 2, canvas.height / 2 + 12);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 14px Malgun Gothic';
+      ctx.fillText('스페이스바(Space) 또는 화면 터치로 다시 시작', canvas.width / 2, canvas.height / 2 + 48);
+    }
+
+    // 25. 전체 화면 렌더링 함수
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      drawBackground();
+      drawGirlCharacter();
+      drawGrid();
+      drawIngredients();
+      drawCakeProcess();
+
+      if (draggingIngredient) {
+        drawIngredientIcon(draggingIngredient, dragPos.x, dragPos.y, 0.95);
+      }
+
+      drawNotificationBox();
+      drawDialogueBox();
+
+      if (isGameOver) {
+        drawGameOverOverlay();
+      }
+    }
+
+    muteBtn.addEventListener('click', () => {
+      isMuted = !isMuted;
+      muteBtn.textContent = isMuted ? '🔇 음소거' : '🔊 소리';
+      if (isMuted) {
+        stopBGM();
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      } else {
+        startBGM();
+      }
+    });
+
+    completeBtn.addEventListener('click', () => {
+      if (isGameOver) {
+        statusMessage = '게임 오버 상태입니다. 다시 만들기를 눌러주세요!';
+        draw();
+        return;
+      }
+      if (currentStep >= STEPS.length - 1) {
+        isComplete = true;
+        girlMood = 'happy';
+        stopMeltTimer();
+        playCompleteSound();
+        statusMessage = STEPS[STEPS.length - 1].guide;
+        dialogueMessage = CHEER_MESSAGES[STEPS.length - 1];
+      } else {
+        const remain = (STEPS.length - 1) - currentStep;
+        const nextIng = INGREDIENTS.find((ing) => ing.stepIndex === currentStep + 1);
+        statusMessage = `아직 ${remain}단계 남았어요! 다음: [${nextIng ? nextIng.name : ''}]`;
+        dialogueMessage = `조금만 더! ${nextIng ? nextIng.name : '다음 재료'}부터 넣어보자!`;
+      }
+      speakText(dialogueMessage);
+      updateUI();
+      draw();
+    });
+
+    resetBtn.addEventListener('click', resetGame);
+
+    updateUI();
+    draw();
+  </script>
+</body>
+</html>
